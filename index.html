@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ASCII Mosaic</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.6.0/p5.js"></script>
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      background: black;
+    }
+  </style>
+</head>
+<body>
+  <script>
+
+    //useless old code
+    let img;
+    let chars = "PLp0@8xTthH<>|(){}[]/$-+=~`';:,._ DXCBTl\\";
+    let cellWidth = 86;    // Width of each rectangle
+    let cellHeight = 80;   // Height of each rectangle (double the width)
+    let asciiSize = 80;    // Size of ASCII characters
+    let video;
+    let button;
+
+
+    let recording = false;
+let recorder;
+let chunks = [];
+
+function record() {
+  chunks.length = 0;
+
+  // Capture stream from canvas at 60 FPS
+  let stream = document.querySelector('canvas').captureStream(60);
+
+  // Configure MediaRecorder with a high-quality bitrate
+  recorder = new MediaRecorder(stream, {
+    mimeType: 'video/webm; codecs=vp9',
+    videoBitsPerSecond: 5 * 2024 * 2024, // 5 Mbps
+  });
+
+  recorder.ondataavailable = (e) => {
+    if (e.data.size) {
+      chunks.push(e.data);
+    }
+  };
+
+  recorder.onstop = exportVideo;
+}
+
+
+
+function exportVideo(e) {
+  var blob = new Blob(chunks, { 'type' : 'video/webm' });
+
+    // Draw video to screen
+    var videoElement = document.createElement('video');
+    videoElement.setAttribute("id", Date.now());
+    videoElement.controls = true;
+    document.body.appendChild(videoElement);
+    videoElement.src = window.URL.createObjectURL(blob);
+  
+  // Download the video 
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement('a');
+  document.body.appendChild(a);
+  a.style = 'display: none';
+  a.href = url;
+  a.download = 'newVid.webm';
+  a.click();
+  window.URL.revokeObjectURL(url);
+
+}
+
+
+    function preload() {
+      img = loadImage('image1.png');
+
+    }
+
+    function setup() {
+      createCanvas(2000, 2000);
+      video=createVideo('long-video.mp4');
+      video.loop();
+      video.hide();
+      noStroke();
+      textFont('monospace');
+      textAlign(CENTER, CENTER);
+      textStyle(BOLD);  // Make text bold
+      //create me a button
+      button = createButton('Play Video]');  // Create a button
+      button.position(20, 20);  // Set position of button
+      button.mousePressed(playVideo);  // Call mousePressed() when button is pressed
+
+      //add a text box to the canvas
+      input = createInput();
+      input.position(20, 50);
+      input.size(200,200);
+      input.value('Enter the text prompt');
+      record();
+
+      // input.changed(myInputEvent);/
+noLoop()
+    
+   
+    }
+
+    function draw() {
+      background(0);
+      
+      // Draw the original image stretched to canvas
+      image(video, 0, 0, width, height);
+      
+      // Create mosaic effect
+      for (let y = 0; y < height; y += cellHeight) {
+        for (let x = 0; x < width; x += cellWidth) {
+          // Get color for rectangle from current position
+          let rectColor = get(x, y);
+          
+          // Get color for text from a slightly offset position
+          let textColor = get(x + random(-50, 50), y + random(-50, 50));
+          
+          // Draw rectangle with slight transparency
+          fill(red(rectColor), green(rectColor), blue(rectColor), 200);
+          rect(x, y, cellWidth, cellHeight);
+          
+          // Draw random ASCII character
+          fill(red(textColor), green(textColor), blue(textColor));
+          textSize(asciiSize);
+          let randomChar = chars[floor(random(chars.length))];
+          text(randomChar, x + cellWidth/2, y + cellHeight/2);
+        }
+      }
+    }
+
+    function windowResized() {
+      resizeCanvas(windowWidth, windowHeight);
+      draw();
+    }
+
+    function playVideo() {
+//add a timeout for 5 seconds
+
+      // write video is being generated in text()
+      fill(255);
+      textSize(20);
+      text('Video is being generated', width/2, height/2);
+
+
+      // setTimeout(function(){
+      //   loop()
+      //   video.play();
+      // }, 5000);
+
+      loop()
+
+      video.play ();
+      // saveCanvas("ascii_mosaic", "png");
+    }
+
+    function keyPressed() {
+    
+    // toggle recording true or false
+    recording = !recording
+    console.log(recording);
+    
+    // 82 is keyCode for r 
+    // if recording now true, start recording 
+    if (keyCode === 82 && recording ) {
+      
+      console.log("recording started!");
+      recorder.start();
+    } 
+    
+    // if we are recording, stop recording 
+    if (keyCode === 82 && !recording) {  
+      console.log("recording stopped!");
+      recorder.stop();
+    }
+    
+  }
+  </script>
+</body>
+</html>

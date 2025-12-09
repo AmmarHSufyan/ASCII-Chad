@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Canvas Recording with FFmpeg</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/0.10.2/p5.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/0.10.2/addons/p5.sound.min.js"></script>
+    <script src="https://unpkg.com/@ffmpeg/ffmpeg@0.7.0/dist/ffmpeg.min.js"></script>
+    <!--<script src="https://unpkg.com/@ffmpeg/ffmpeg@0.7.0/dist/ffmpeg.min.js"></script>-->
+    <!--<script src="ffmpeg.min.js"></script>-->
+    <script src="https://raw.githack.com/rndme/download/master/download.js"></script>
+    <script src="https://raw.githack.com/jnordberg/gif.js/master/dist/gif.js"></script>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+        }
+
+        button {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            padding: 10px;
+            font-size: 16px;
+            background-color: #007bff;
+            color: white;
+            border: none;
+            cursor: pointer;
+        }
+    </style>
+</head>
+
+<body>
+
+
+    <script>
+
+        // useless code with memory issue
+
+        let img;
+        let chars = "PLp0@8xTthH<>|(){}[]/$-+=~`';:,._ DXCBTl\\";
+        let cellWidth = 86;    // Width of each rectangle
+        let cellHeight = 80;   // Height of each rectangle (double the width)
+        let asciiSize = 80;    // Size of ASCII characters
+        let video;
+        let button;
+        let targetFps = 60; // Target FPS for recording
+
+        let chunks = [];
+        let frames = [];
+        let initialTime = new Date();
+        let endTime;
+        let recordGif = false;
+        let name = 'canvas_recording';
+
+        let recording = false;
+        let totalFrames = 120
+        let drawFps = 5;               // FPS of the drawing loop (5 FPS)
+        let finalFps = 60;
+        let videoFps = 30;  // Original video frame rate
+        let maxDuration;  // Total video duration in seconds
+
+        let videoElement;
+        //                                  frame  time                                                   
+        // halfFrameTimeConstant = maxDuration / (videoFps * maxDuration)  /2
+        let halfFrameTimeConstant = 0.0166666666666
+        let frameTimeConstant = 0.0333333333333
+        let currentFrameTime = 0
+
+
+        function videoLoaded() {
+            maxDuration = video.duration();
+            totalFrames = videoFps * maxDuration;
+            console.log('Video loaded:', totalFrames, 'frames');
+            videoElement = video.elt;
+            console.log(videoElement.currentTime)
+        }
+        function setup() {
+            createCanvas(2000, 2000);
+            video = createVideo('video.mp4', videoLoaded);
+            // video.loop();
+            // video.hide();
+            noStroke();
+            textFont('monospace');
+            textAlign(CENTER, CENTER);
+            textStyle(BOLD);
+            // frameRate(5);
+            frameRate(60);
+            noLoop()
+
+
+
+
+            button = createButton('Start Recording');
+            button.position(20, 70);
+            button.mousePressed(() => record());
+
+            //   input = createInput();
+            //   input.position(20, 120);
+            //   input.size(200, 200);
+            //   input.value('Enter the text prompt');
+        }
+
+        function draw() {
+            if (!videoElement)
+                return;
+
+            // let finalVideoFrames = finalFps * maxDuration;
+            // Calculate which frame we're on in the final 60 FPS video
+            // let currentFrame = frameCount * drawFps / finalFps; // Calculate current frame for final video
+
+            // console.log(finalVideoFrames)
+            // Ensure it doesn't exceed the final frames count
+            // currentFrame = Math.min(currentFrame, finalVideoFrames);
+
+            // Calculate the corresponding video time for this frame at 30 FPS
+            // let currentTime = (frameCount / (drawFps * maxDuration)) * totalFrames / videoFps;  
+            //                  1*     0.01666   *    0.03333       = 0.000555
+
+
+            // let currentTime = (frameCount / finalFps) * (maxDuration / totalFrames);
+
+            // Set the current time of the video to sync with the frames
+
+
+            currentFrameTime += frameTimeConstant;
+
+            videoElement.currentTime = currentFrameTime;
+
+            console.log(currentFrameTime, frameCount)
+
+            if (videoElement.currentTime >= maxDuration) {
+                stopRecording();
+            }
+
+            background(0);
+
+
+            // Draw the original video stretched to the canvas
+            image(video, 0, 0, width, height);
+
+            // Create mosaic effect
+            // mosaicEffect()
+            // Capture and send images to FFmpeg for high-quality recording
+            captureAndSendFrame();
+        }
+
+        function captureAndSendFrame() {
+            let canvasImage = canvas.toDataURL("image/jpeg", 1.0); // Capture image from the canvas
+
+            // Push the image data to the frames array
+            frames.push(canvasImage);
+
+            // Optionally you could limit the number of frames or stop after some time
+            // if (frames.length >= totalFrames)
+            //     createVideoFromFrames();
+
+        }
+        function mosaicEffect() {
+            for (let y = 0; y < height; y += cellHeight) {
+                for (let x = 0; x < width; x += cellWidth) {
+                    // Get color for rectangle from current position
+                    let rectColor = get(x, y);
+
+                    // Get color for text from a slightly offset position
+                    let textColor = get(x + random(-50, 50), y + random(-50, 50));
+
+                    // Draw rectangle with slight transparency
+                    fill(red(rectColor), green(rectColor), blue(rectColor), 200);
+                    rect(x, y, cellWidth, cellHeight);
+
+                    // Draw random ASCII character
+                    fill(red(textColor), green(textColor), blue(textColor));
+                    textSize(asciiSize);
+                    let randomChar = chars[floor(random(chars.length))];
+                    text(randomChar, x + cellWidth / 2, y + cellHeight / 2);
+                }
+            }
+
+        }
+
+
+        function record() {
+            recording = true;
+            loop()
+            // video.play()
+            chunks = [];
+            frames = [];
+            initialTime = new Date();
+            button.html("Stop Recording");
+
+            // Start capturing frames every frame
+            requestAnimationFrame(function captureFrames() {
+                if (recording) return;
+                captureAndSendFrame();
+                requestAnimationFrame(captureFrames);
+            });
+
+            button.mousePressed(() => stopRecording());
+        }
+
+        function stopRecording() {
+            recording = false;
+            noLoop();
+            // video.stop()
+            endTime = new Date();
+            createVideoFromFrames();
+            button.html("Start Recording");
+        }
+
+        async function createVideoFromFrames() {
+            const { createWorker } = FFmpeg;
+            const worker = createWorker({
+                 memory: 512 * 1024 * 1024,
+                logger: ({ message }) => {
+                    console.log(message);
+                }
+            });
+
+            await worker.load();
+            console.log(frames, "frames")
+
+            // Write all frames to the worker
+            for (let i = 0; i < frames.length; i++) {
+                let frame = frames[i];
+                const frameBlob = await fetch(frame).then(res => res.blob());
+                await worker.write(`frame${i}.jpg`, frameBlob);
+            }
+
+            const audioBlob = await fetch('audio.wav').then((res) => res.blob());
+            await worker.write('audio.wav', audioBlob);
+
+
+            // Use a wildcard to indicate FFmpeg should process all frames
+            await worker.transcode(
+                'frame%d.jpg',             // Frames input pattern
+                'output.mp4',   // Output video file name
+                '-r 60 -pix_fmt yuv420p' +
+                ' -i audio.wav -map 0:v:0 -map 1:a:0 -shortest'   // Use audio.wav and frames for video
+            
+
+            );
+            //-i audio.wav -map 0:v:0 -map 1:a:0 -shortest
+            // Read the result from the worker
+            const { data } = await worker.read('output.mp4');
+
+
+
+            // Download the resulting video
+            download(new Blob([data], { type: 'video/mp4' }), `${name}.mp4`, 'video/mp4');
+
+
+            worker.terminate();
+        }
+
+        function download(blob, filename, mimeType) {
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(blob);
+            a.download = filename;
+            a.click();
+        }
+    </script>
+</body>
+
+</html>

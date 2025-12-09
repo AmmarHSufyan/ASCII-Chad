@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Canvas Recording with FFmpeg</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/0.10.2/p5.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/0.10.2/addons/p5.sound.min.js"></script>
+    <script src="https://unpkg.com/@ffmpeg/ffmpeg@0.7.0/dist/ffmpeg.min.js"></script>
+    <script src="https://raw.githack.com/rndme/download/master/download.js"></script>
+    <script src="https://raw.githack.com/jnordberg/gif.js/master/dist/gif.js"></script>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+        }
+
+        button {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            padding: 10px;
+            font-size: 16px;
+            background-color: #007bff;
+            color: white;
+            border: none;
+            cursor: pointer;
+        }
+    </style>
+</head>
+
+<body>
+
+    <script>
+
+        //current working directory
+        // TODO:
+        // verify that it sends the frames to backend correctly.
+
+
+        let img;
+        let chars = "PLp0@8xTthH<>|(){}[]/$-+=~`';:,._ DXCBTl\\";
+        let cellWidth = 86;    // Width of each rectangle
+        let cellHeight = 80;   // Height of each rectangle (double the width)
+        let asciiSize = 80;    // Size of ASCII characters
+        let video;
+        let button;
+        let targetFps = 60; // Target FPS for recording
+
+        let chunks = [];
+        let frames = [];
+        let initialTime = new Date();
+        let endTime;
+        let recordGif = false;
+        let name = 'canvas_recording';
+
+        let recording = false;
+        let totalFrames = 120
+        let drawFps = 5;               // FPS of the drawing loop (5 FPS)
+        let finalFps = 60;
+        let videoFps = 30;  // Original video frame rate
+        let maxDuration;  // Total video duration in seconds
+
+        let videoElement;
+        let audioRecorded = false; // Flag for checking if audio is recorded
+
+        let halfFrameTimeConstant = 0.0166666666666;
+        let frameTimeConstant = 0.0333333333333;
+        let currentFrameTime = 0;
+
+        function videoLoaded() {
+            maxDuration = video.duration();
+            totalFrames = videoFps * maxDuration;
+            console.log('Video loaded:', totalFrames, 'frames');
+            videoElement = video.elt;
+            console.log(videoElement.currentTime);
+         
+
+        }
+
+        function setup() {
+            createCanvas(2000, 2000);
+            video = createVideo('video.mp4', videoLoaded);
+            noStroke();
+            textFont('monospace');
+            textAlign(CENTER, CENTER);
+            textStyle(BOLD);
+            frameRate(5);
+            noLoop();
+
+            button = createButton('Load Video');
+            button.position(20, 50);
+            
+            button.mousePressed(() => {video.play()} );
+
+            button2 = createButton('Start Recording');
+            button2.position(20, 100);
+            
+            button2.mousePressed(() => {record()} );
+        }
+
+        function draw() {
+            if(!audioRecorded) return;
+
+
+            if (!videoElement) return;
+
+            currentFrameTime += frameTimeConstant;
+            videoElement.currentTime = currentFrameTime;
+
+            if (videoElement.currentTime >= maxDuration) {
+                stopRecording();
+            }
+
+            background(0);
+            image(video, 0, 0, width, height);
+            mosaicEffect();
+            captureAndSendFrame();
+        }
+
+        function captureAndSendFrame() {
+            let canvasImage = canvas.toDataURL("image/jpeg", 1.0);
+            frames.push(canvasImage);
+        }
+
+        function mosaicEffect() {
+            for (let y = 0; y < height; y += cellHeight) {
+                for (let x = 0; x < width; x += cellWidth) {
+                    let rectColor = get(x, y);
+                    let textColor = get(x + random(-50, 50), y + random(-50, 50));
+                    fill(red(rectColor), green(rectColor), blue(rectColor), 200);
+                    rect(x, y, cellWidth, cellHeight);
+                    fill(red(textColor), green(textColor), blue(textColor));
+                    textSize(asciiSize);
+                    let randomChar = chars[floor(random(chars.length))];
+                    text(randomChar, x + cellWidth / 2, y + cellHeight / 2);
+                }
+            }
+        }
+
+        async function record() { 
+            // return if video element is not ready
+            if (!videoElement) return;
+
+
+            if (audioRecorded) {
+                // Start video recording only after the audio has been recorded
+                recording = true;
+                loop();
+                chunks = [];
+                frames = [];
+                initialTime = new Date();
+                button.html("Stop Recording");
+
+                requestAnimationFrame(function captureFrames() {
+                    if (recording) return;
+                    captureAndSendFrame();
+                    requestAnimationFrame(captureFrames);
+                });
+
+                button.mousePressed(() => stopRecording());
+            } else {
+                // Play and record audio first
+                await recordAudio();
+            }
+        }
+
+        async function recordAudio() {
+            console.log("Recording audio...");
+            // Start playing the audio
+            video.play();
+            videoElement.play()
+            audioRecorded = true;
+            await captureAudio(); // Capture the audio
+            video.pause(); // Pause the video after audio is recorded
+            button.html("Start Video Recording");
+        }
+
+        async function captureAudio() {
+            // Capture audio from the video and save it to a separate blob
+            let audioBlob = await fetch('video.mp4')
+                .then(res => res.blob())
+                .then(blob => {
+                    // Process audio and save as separate file
+                    return blob;
+                });
+
+            // Store the audio blob for later use in FFmpeg
+            const audioFile = new File([audioBlob], "audio.mp4", { type: "audio/mp4" });
+            // Save or process the audio file as required
+        }
+
+        function stopRecording() {
+            recording = false;
+            noLoop();
+            endTime = new Date();
+            // createVideoFromFrames();
+            uploadFrames();
+            button.html("Start Recording");
+        }
+
+
+        //upload frames to backend (not sure if it works)
+        async function uploadFrames() {
+            const formData = new FormData();
+            formData.append('name', name);
+            formData.append('frames', JSON.stringify(frames));
+
+            const response = await fetch('http://localhost:3000/upload', {
+                method: 'POST',
+                body: formData
+            });
+
+            const data = await response.json();
+            console.log(data);
+        }
+
+ 
+        async function createVideoFromFrames() {
+            const { createWorker } = FFmpeg;
+            const worker = createWorker({
+                logger: ({ message }) => {
+                    console.log(message);
+                }
+            });
+
+            await worker.load();
+            console.log(frames, "frames"); 
+            for (let i = 0; i < frames.length; i++) {
+                let frame = frames[i];
+                const frameBlob = await fetch(frame).then(res => res.blob());
+                await worker.write(`frame${i}.jpg`, frameBlob);
+            }
+
+            const videoBlob = await fetch('video.mp4').then((res) => res.blob());
+            await worker.write('video.mp4', videoBlob);
+
+            // Add audio file to FFmpeg worker
+            const audioBlob = await fetch('audio.mp4').then((res) => res.blob());
+            await worker.write('audio.mp4', audioBlob);
+
+            await worker.transcode(
+                'frame%d.jpg',
+                'output_with_audio.mp4',
+                '-r 60 -pix_fmt yuv420p -i video.mp4 -i audio.mp4 -map 0:v:0 -map 1:a:0 -shortest'
+            );
+
+            const { data } = await worker.read('output_with_audio.mp4');
+
+            download(new Blob([data], { type: 'video/mp4' }), `${name}.mp4`, 'video/mp4');
+
+            worker.terminate();
+        }
+
+        function download(blob, filename, mimeType) {
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(blob);
+            a.download = filename;
+            a.click();
+        }
+    </script>
+</body>
+
+</html>
